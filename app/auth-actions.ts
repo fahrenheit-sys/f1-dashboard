@@ -6,6 +6,9 @@ import { setSessionCookie, clearSessionCookie } from '@/lib/auth'
 export type LoginResult = { ok: true } | { ok: false; error: string }
 
 export async function login(email: string, password: string): Promise<LoginResult> {
+  // Password-only sign-in is for local development. Everywhere else, sign-in goes
+  // through the hub at clubf1.tech, which enforces two-step sign-in.
+  if (process.env.NODE_ENV === 'production') return { ok: false, error: 'Please sign in at clubf1.tech' }
   const cleanEmail = email.trim().toLowerCase()
   if (!cleanEmail || !password) return { ok: false, error: 'Email and password are required' }
 
