@@ -1,11 +1,11 @@
 'use client'
-import { useState, useTransition, type CSSProperties } from 'react'
+import { useState, useTransition, type CSSProperties, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, LineChart, Line, CartesianGrid, Legend
 } from 'recharts'
-import type { Stats } from '@/lib/stats'
+import { PRE_LAUNCH_BASELINE, type Coverage, type Stats } from '@/lib/stats'
 import type { SessionUser } from '@/lib/session'
 import type { DashboardConfig, Product, Milestone } from '@/lib/config'
 import { addLead, type AddLeadInput } from './actions'
@@ -251,7 +251,24 @@ function AddLeadModal({ onClose, products }: { onClose: () => void; products: Pr
 // DASHBOARD SECTIONS
 // ══════════════════════════════════════════════════════════
 
-function ExecutiveOverview({ stats }: { stats: Stats }) {
+// ── Known / unknown split ─────────────────────────────────
+// Percentages cover only leads with a value for the field, so say so.
+function basis(c: Coverage) {
+  return `% of ${fmt(c.known)} known (${fmt(c.unknown)} unknown excluded)`
+}
+function Basis({ children }: { children: ReactNode }) {
+  return <div style={{ fontSize: 11, color: UI.textMuted, marginTop: 12, fontFamily: 'var(--mono)' }}>{children}</div>
+}
+function UnknownRow({ count }: { count: number }) {
+  return (
+    <div style={{ display: 'flex', justifyContent: 'space-between', borderTop: `1px solid ${UI.border}`, paddingTop: 10, fontSize: 12.5, color: UI.textMuted }}>
+      <span>Unknown</span>
+      <span style={{ fontSize: 12, fontFamily: 'var(--mono)' }}>{fmt(count)}</span>
+    </div>
+  )
+}
+
+function ExecutiveOverview({ stats, isTestMode }: { stats: Stats; isTestMode: boolean }) {
   const communityFounders = stats.soldByTrack.community ?? 0
   const localFounders     = stats.soldByTrack.local ?? 0
 
@@ -266,7 +283,7 @@ function ExecutiveOverview({ stats }: { stats: Stats }) {
       <SectionHead title="Executive Overview" sub="One-screen summary of pre-opening pipeline performance" />
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 14 }}>
-        <KPICard label="Total Leads" value={fmt(stats.total)} sub="All tracks combined" accent="neutral"
+        <KPICard label="Total Leads" value={fmt(stats.total)} sub={isTestMode ? 'All tracks combined' : `${fmt(stats.total - PRE_LAUNCH_BASELINE)} since Meta ads launched 23 Dec (baseline ${PRE_LAUNCH_BASELINE})`} accent="neutral"
           progress={(stats.total / 1000) * 100} target="1,000" />
         <KPICard label="Founding Members" value={fmt(stats.sold)} sub="Agreements signed" accent="accent"
           progress={(stats.sold / stats.targetTotal) * 100} target={fmt(stats.targetTotal)} />
@@ -275,11 +292,11 @@ function ExecutiveOverview({ stats }: { stats: Stats }) {
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 26 }}>
-        <KPICard label="Community Leads" value={fmt(stats.community)} sub={`${pct(stats.community, stats.total)}% of pipeline`} accent="community"
+        <KPICard label="Community Leads" value={fmt(stats.community)} sub={`${pct(stats.community, stats.coverage.track.known)}${basis(stats.coverage.track)}`} accent="community"
           progress={(communityFounders / stats.targetCommunity) * 100} target={`${stats.targetCommunity} members`} />
         <KPICard label="Community Members" value={fmt(communityFounders)} accent="community"
           progress={(communityFounders / stats.targetCommunity) * 100} target={String(stats.targetCommunity)} />
-        <KPICard label="Local Leads" value={fmt(stats.local)} sub={`${pct(stats.local, stats.total)}% of pipeline`} accent="local"
+        <KPICard label="Local Leads" value={fmt(stats.local)} sub={`${pct(stats.local, stats.coverage.track.known)}${basis(stats.coverage.track)}`} accent="local"
           progress={(localFounders / stats.targetLocal) * 100} target={`${stats.targetLocal} members`} />
         <KPICard label="Local Members" value={fmt(localFounders)} accent="local"
           progress={(localFounders / stats.targetLocal) * 100} target={String(stats.targetLocal)} />
@@ -348,6 +365,8 @@ function MarketingPerformance({ stats }: { stats: Stats }) {
       return { name: SOURCE_LABELS[k] ?? k, leads: v, sold, conv: v > 0 ? +((sold / v) * 100).toFixed(1) : 0 }
     })
     .sort((a, b) => b.leads - a.leads)
+  const cov = stats.coverage.source
+  const unknownSold = stats.sold - Object.values(stats.soldBySrc).reduce((s, v) => s + v, 0)
 
   return (
     <div className="fade-up">
@@ -386,7 +405,7 @@ function MarketingPerformance({ stats }: { stats: Stats }) {
         <table className="data-table">
           <thead>
             <tr>
-              <th>CHANNEL</th><th>LEADS</th><th>SOLD</th><th>CONV RATE</th><th>TRACK MIX</th><th>SIGNAL</th>
+              <th>CHANNEL</th><th>LEADS</th><th>SHARE OF KNOWN</th><th>SOLD</th><th>CONV RATE</th><th>TRACK MIX</th><th>SIGNAL</th>
             </tr>
           </thead>
           <tbody>
@@ -394,6 +413,7 @@ function MarketingPerformance({ stats }: { stats: Stats }) {
               <tr key={row.name}>
                 <td style={{ fontWeight: 500, color: UI.text }}>{row.name}</td>
                 <td style={{ fontFamily: 'var(--mono)', fontSize: 12 }}>{row.leads}</td>
+                <td style={{ fontFamily: 'var(--mono)', fontSize: 12 }}>{pct(row.leads, cov.known)}%</td>
                 <td style={{ fontFamily: 'var(--mono)', fontSize: 12, color: ACCENT_TEXT }}>{row.sold}</td>
                 <td style={{ fontFamily: 'var(--mono)', fontSize: 12, color: row.conv > 15 ? ACCENT_TEXT : row.conv > 8 ? UI.text : UI.textFaint }}>{row.conv}%</td>
                 <td>
@@ -405,8 +425,16 @@ function MarketingPerformance({ stats }: { stats: Stats }) {
                 </td>
               </tr>
             ))}
+            <tr>
+              <td style={{ color: UI.textMuted }}>Unknown</td>
+              <td style={{ fontFamily: 'var(--mono)', fontSize: 12 }}>{cov.unknown}</td>
+              <td style={{ color: UI.textFaint }}>—</td>
+              <td style={{ fontFamily: 'var(--mono)', fontSize: 12 }}>{unknownSold}</td>
+              <td colSpan={3} style={{ fontSize: 11, color: UI.textMuted }}>No tracked link and no answer given</td>
+            </tr>
           </tbody>
         </table>
+        <Basis>{basis(cov)}</Basis>
       </div>
     </div>
   )
@@ -436,6 +464,7 @@ function MarketIntelligence({ stats, membershipLabels }: { stats: Stats; members
     color: MEMBERSHIP_COLORS[k] ?? BRAND.neutral,
   })).sort((a, b) => b.value - a.value)
 
+  const cov = stats.coverage[lens]
   const activeData = lens === 'generation' ? genData : lens === 'tribe' ? tribeData : memData
 
   const pill = (active: boolean): CSSProperties => ({
@@ -476,8 +505,10 @@ function MarketIntelligence({ stats, membershipLabels }: { stats: Stats; members
           <div className="mono" style={{ fontSize: 9, letterSpacing: '0.18em', color: UI.textFaint, marginBottom: 16 }}>LEADS & CONVERSIONS</div>
           <div style={{ paddingTop: 4 }}>
             {activeData.map(d => (
-              <DimBar key={d.name} label={d.name} value={d.value} total={stats.total} color={d.color} sold={d.sold} />
+              <DimBar key={d.name} label={d.name} value={d.value} total={cov.known} color={d.color} sold={d.sold} />
             ))}
+            <UnknownRow count={cov.unknown} />
+            <Basis>{basis(cov)}</Basis>
           </div>
         </div>
       </div>
@@ -516,6 +547,7 @@ function CrossAnalysis({ stats, membershipLabels, products }: { stats: Stats; me
     ...Object.fromEntries(allMems.map(m => [m, memMap[m] ?? 0])),
     total: Object.values(memMap).reduce((s, v) => s + v, 0),
   }))
+  const bothKnown = rows.reduce((s, r) => s + r.total, 0)
 
   const pill = (active: boolean): CSSProperties => ({
     padding: '6px 14px', borderRadius: 999, border: `1px solid ${active ? BRAND.plum : UI.borderStrong}`,
@@ -583,6 +615,7 @@ function CrossAnalysis({ stats, membershipLabels, products }: { stats: Stats; me
             </tbody>
           </table>
         </div>
+        <Basis>{fmt(bothKnown)} leads with both details known ({fmt(stats.total - bothKnown)} unknown excluded)</Basis>
       </div>
 
       <div className="card">
@@ -733,6 +766,8 @@ function OpeningReadiness({ stats, milestones }: { stats: Stats; milestones: Mil
     color: TRIBE_COLORS[k] ?? BRAND.neutral,
   }))
 
+  const peak = Object.entries(stats.byTribe).sort((a, b) => b[1] - a[1])[0]
+
   const genMix = Object.entries(stats.byGen)
     .filter(([, v]) => v > 0)
     .map(([k, v]) => ({
@@ -749,7 +784,7 @@ function OpeningReadiness({ stats, milestones }: { stats: Stats; milestones: Mil
         <KPICard label="Days to Opening" value={fmt(stats.daysToOpen)} sub={stats.openingLabel} accent="accent" />
         <KPICard label="Members Confirmed" value={fmt(stats.sold)} sub={`of ${stats.targetTotal} target`} accent="community"
           progress={(stats.sold / stats.targetTotal) * 100} target={fmt(stats.targetTotal)} />
-        <KPICard label="Peak Demand Tribe" value="6AM Crew" sub={`${pct(stats.byTribe['early_bird'] ?? 0, stats.sold)} of members`} accent="neutral" />
+        <KPICard label="Peak Demand Tribe" value={peak ? TRIBE_LABELS[peak[0]] ?? peak[0] : '—'} sub={`${pct(peak?.[1] ?? 0, stats.coverage.tribe.known)}${basis(stats.coverage.tribe)}`} accent="neutral" />
         <KPICard label="Projected Opening MRR" value={fmtMRR(stats.mrr)} sub="Founding member rates" accent="accent" />
       </div>
 
@@ -788,6 +823,7 @@ function OpeningReadiness({ stats, milestones }: { stats: Stats; milestones: Mil
               <Legend iconType="circle" iconSize={8} formatter={legendLabel} />
             </PieChart>
           </ResponsiveContainer>
+          <Basis>{fmt(stats.coverage.generation.known)} known ({fmt(stats.coverage.generation.unknown)} unknown excluded)</Basis>
         </div>
       </div>
 
@@ -994,7 +1030,7 @@ export default function Dashboard(
         )}
 
         <div style={{ padding: '32px' }}>
-          {section === 'overview'  && <ExecutiveOverview stats={stats} />}
+          {section === 'overview'  && <ExecutiveOverview stats={stats} isTestMode={isTestMode} />}
           {section === 'marketing' && <MarketingPerformance stats={stats} />}
           {section === 'intel'     && <MarketIntelligence stats={stats} membershipLabels={config.membershipLabels} />}
           {section === 'cross'     && <CrossAnalysis stats={stats} membershipLabels={config.membershipLabels} products={config.products} />}
