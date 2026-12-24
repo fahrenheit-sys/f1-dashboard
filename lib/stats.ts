@@ -12,6 +12,7 @@ export type LeadRow = {
   membership_interest: string | null
   lead_source: string | null
   utm_source: string | null
+  utm_campaign: string | null
   heard_about: string | null
   membership_sold: boolean | null
   monthly_rate: number | string | null
@@ -24,11 +25,38 @@ const DEFAULT_TARGETS = { total: 1200, community: 600, local: 600 }
 export type StatsOptions = {
   targets?: { total: number; community: number; local: number }
   openingDate?: string
+  spend?: SpendRow[]
 }
 
 // GHL leads at 9:00am Sydney on 23 Dec 2026, when the Meta campaigns started.
 // Fixed on purpose: later deletions must not move the baseline.
 export const PRE_LAUNCH_BASELINE = 133
+
+export const ADS_LAUNCH = '2026-12-22T22:00:00Z'
+
+export type SpendRow = {
+  campaign: string | null
+  track: string | null
+  spend: number | string | null
+  as_of: string | null
+}
+
+/** Ad spend against the NEW leads those campaigns brought in. Leads are counted
+ *  only up to the moment spend was read, so both cover the same period. */
+export type AdCost = { spend: number; leads: number; perLead: number | null; asOf: string | null }
+
+function adCost(leads: LeadRow[], spend: SpendRow[], track: string): AdCost {
+  const rows = spend.filter(r => r.track === track && r.campaign && r.as_of)
+  const asOf = rows.map(r => r.as_of as string).sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null
+  if (!asOf) return { spend: 0, leads: 0, perLead: null, asOf: null }
+  const campaigns = new Set(rows.map(r => r.campaign))
+  const total = rows.reduce((s, r) => s + (Number(r.spend) || 0), 0)
+  const n = leads.filter(l => {
+    const at = Date.parse(l.created_at)
+    return campaigns.has(l.utm_campaign) && at >= Date.parse(ADS_LAUNCH) && at <= Date.parse(asOf)
+  }).length
+  return { spend: total, leads: n, perLead: n > 0 ? total / n : null, asOf }
+}
 
 /** How many leads have a value for a field, and how many don't. Breakdown
  *  percentages divide by `known`, never by total leads. */
@@ -113,6 +141,9 @@ export function computeStats(leads: LeadRow[], opts: StatsOptions = {}) {
   }
   const byTrack = { community: trackMix('community'), local: trackMix('local') }
 
+  const spendRows = opts.spend ?? []
+  const adCosts = { community: adCost(leads, spendRows, 'community'), local: adCost(leads, spendRows, 'local') }
+
   // Cross analysis: gen × mem
   const crossGenMem: Record<string, Record<string, number>> = {}
   for (const l of leads) {
@@ -149,7 +180,7 @@ export function computeStats(leads: LeadRow[], opts: StatsOptions = {}) {
     convRate: total > 0 ? (sold / total) * 100 : 0,
     byStage, byGen, byTribe, byMem, bySrc, byTrackStage,
     soldByTrack, soldByGen, soldByTribe, soldByMem, soldBySrc,
-    crossGenMem, crossTribeMem, weekly, coverage, byTrack,
+    crossGenMem, crossTribeMem, weekly, coverage, byTrack, adCosts,
     // Month precision only: the exact opening day is not yet fixed.
     openingLabel: new Date(openingDate).toLocaleDateString('en-AU', { month: 'long', year: 'numeric', timeZone: 'Australia/Sydney' }),
     daysToOpen: Math.ceil((new Date(openingDate).getTime() - Date.now()) / 86400000),
