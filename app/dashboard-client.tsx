@@ -51,6 +51,7 @@ const Icons = {
   product:     "M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4",
   readiness:   "M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z",
   addlead:     "M12 4v16m8-8H4",
+  tracks:      "M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4",
   cross:       "M4 6h16M4 12h16M4 18h7",
   team:        "M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z",
   logout:      "M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1",
@@ -515,7 +516,7 @@ function MarketIntelligence({ stats, membershipLabels }: { stats: Stats; members
 
       <div className="card" style={{ marginTop: 16 }}>
         <div className="mono" style={{ fontSize: 9, letterSpacing: '0.18em', color: UI.textFaint, marginBottom: 16 }}>
-          COMMUNITY vs LOCAL SPLIT — {lens.toUpperCase()}
+          TOTAL LEADS vs CONVERTED — {lens.toUpperCase()}
         </div>
         <ResponsiveContainer width="100%" height={200}>
           <BarChart data={activeData.slice(0, 6)}>
@@ -528,6 +529,86 @@ function MarketIntelligence({ stats, membershipLabels }: { stats: Stats; members
             <Bar dataKey="sold" name="Converted" fill={BRAND.accent} radius={[3, 3, 0, 0]} isAnimationActive={false} />
           </BarChart>
         </ResponsiveContainer>
+      </div>
+    </div>
+  )
+}
+
+// Below this many known leads, one person moves a percentage by over 3 points.
+const SMALL_SAMPLE = 30
+
+function TrackComparison({ stats, membershipLabels }: { stats: Stats; membershipLabels: Record<string, string> }) {
+  const { community, local } = stats.byTrack
+  const tracks = [
+    { id: 'community' as const, name: 'Community', color: BRAND.community, mix: community },
+    { id: 'local' as const, name: 'Local', color: BRAND.local, mix: local },
+  ]
+  const lenses = [
+    { id: 'generation' as const, title: 'GENERATION', labels: GENERATION_LABELS, order: GENERATION_ORDER },
+    { id: 'tribe' as const, title: 'TRIBE — PREFERRED TIME', labels: TRIBE_LABELS, order: TRIBE_ORDER },
+    { id: 'membership' as const, title: 'MEMBERSHIP TYPE', labels: membershipLabels, order: Object.keys(MEMBERSHIP_COLORS) },
+  ]
+  const small = tracks.filter(t => t.mix.total > 0 && lenses.some(l => t.mix[l.id].known < SMALL_SAMPLE))
+
+  return (
+    <div className="fade-up">
+      <SectionHead title="Community vs Local" sub="How the two tracks differ by generation, tribe and membership type" />
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 16 }}>
+        {tracks.map(t => (
+          <KPICard key={t.id} label={`${t.name} Leads`} value={fmt(t.mix.total)} accent={t.id}
+            sub={`${pct(t.mix.total, stats.coverage.track.known)}% of all leads with a track`} />
+        ))}
+      </div>
+
+      {small.length > 0 && (
+        <div style={{ fontSize: 12.5, color: UI.textMuted, marginBottom: 16 }}>
+          <strong style={{ color: UI.text }}>Early read:</strong> {small.map(t => t.name).join(' and ')} has fewer than {SMALL_SAMPLE} leads
+          with known details, so a few new leads can shift its percentages a lot.
+        </div>
+      )}
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(330px, 1fr))', gap: 16 }}>
+        {lenses.map(lens => {
+          const keys = Array.from(new Set([...Object.keys(community[lens.id].counts), ...Object.keys(local[lens.id].counts)]))
+          const rows = byOrder(keys.map(key => ({ key })), lens.order)
+          return (
+            <div className="card" key={lens.id}>
+              <div className="mono" style={{ fontSize: 9, letterSpacing: '0.18em', color: UI.textFaint, marginBottom: 14 }}>{lens.title}</div>
+              <div style={{ display: 'flex', gap: 16, marginBottom: 16 }}>
+                {tracks.map(t => (
+                  <span key={t.id} style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 11, color: UI.textMuted }}>
+                    <span style={{ width: 8, height: 8, borderRadius: '50%', background: t.color }} />{t.name}
+                  </span>
+                ))}
+              </div>
+              {rows.length === 0 && <div style={{ fontSize: 12.5, color: UI.textMuted }}>No known answers yet.</div>}
+              {rows.map(({ key }) => (
+                <div key={key} style={{ marginBottom: 16 }}>
+                  <div style={{ fontSize: 12.5, color: UI.text, marginBottom: 5 }}>{lens.labels[key] ?? key}</div>
+                  {tracks.map(t => {
+                    const { counts, known } = t.mix[lens.id]
+                    const n = counts[key] ?? 0
+                    return (
+                      <div key={t.id} style={{ display: 'grid', gridTemplateColumns: '1fr 92px', gap: 10, alignItems: 'center', marginBottom: 4 }}
+                        aria-label={`${t.name}: ${pct(n, known)}%, ${n} leads`}>
+                        <div className="progress-bar">
+                          <div className="progress-fill" style={{ width: `${known > 0 ? (n / known) * 100 : 0}%`, background: t.color }} />
+                        </div>
+                        <span style={{ fontSize: 12, color: UI.textMuted, fontFamily: 'var(--mono)', textAlign: 'right' }}>
+                          {pct(n, known)}% <span style={{ opacity: 0.6 }}>({fmt(n)})</span>
+                        </span>
+                      </div>
+                    )
+                  })}
+                </div>
+              ))}
+              <div style={{ borderTop: `1px solid ${UI.border}` }}>
+                {tracks.map(t => <Basis key={t.id}>{t.name}: {basis(t.mix[lens.id])}</Basis>)}
+              </div>
+            </div>
+          )
+        })}
       </div>
     </div>
   )
@@ -858,7 +939,7 @@ function OpeningReadiness({ stats, milestones }: { stats: Stats; milestones: Mil
 // ══════════════════════════════════════════════════════════
 // MAIN APP
 // ══════════════════════════════════════════════════════════
-type Section = 'overview' | 'marketing' | 'intel' | 'cross' | 'sales' | 'product' | 'readiness'
+type Section = 'overview' | 'marketing' | 'intel' | 'tracks' | 'cross' | 'sales' | 'product' | 'readiness'
 
 export default function Dashboard(
   { stats, user, config, mode, testCount }:
@@ -874,6 +955,7 @@ export default function Dashboard(
     { id: 'overview',   label: 'Executive Overview',  icon: Icons.overview },
     { id: 'marketing',  label: 'Marketing',            icon: Icons.marketing },
     { id: 'intel',      label: 'Market Intelligence',  icon: Icons.intel },
+    { id: 'tracks',     label: 'Community vs Local',   icon: Icons.tracks },
     { id: 'cross',      label: 'Cross Analysis',       icon: Icons.cross },
     { id: 'sales',      label: 'Sales Performance',    icon: Icons.sales },
     { id: 'product',    label: 'Membership Products',  icon: Icons.product },
@@ -1033,6 +1115,7 @@ export default function Dashboard(
           {section === 'overview'  && <ExecutiveOverview stats={stats} isTestMode={isTestMode} />}
           {section === 'marketing' && <MarketingPerformance stats={stats} />}
           {section === 'intel'     && <MarketIntelligence stats={stats} membershipLabels={config.membershipLabels} />}
+          {section === 'tracks'    && <TrackComparison stats={stats} membershipLabels={config.membershipLabels} />}
           {section === 'cross'     && <CrossAnalysis stats={stats} membershipLabels={config.membershipLabels} products={config.products} />}
           {section === 'sales'     && <SalesPerformance stats={stats} />}
           {section === 'product'   && <MembershipIntelligence stats={stats} products={config.products} />}

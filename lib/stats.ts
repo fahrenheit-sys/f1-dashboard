@@ -100,6 +100,19 @@ export function computeStats(leads: LeadRow[], opts: StatsOptions = {}) {
     source:     coverageOf(bySrc),
   }
 
+  // Community vs Local: the same three lenses, counted within each track.
+  const trackMix = (track: string) => {
+    const own = leads.filter(l => l.track === track)
+    const lens = (key: 'generation' | 'tribe' | 'membership_interest') => {
+      const counts: Record<string, number> = {}
+      for (const l of own) bump(counts, l[key])
+      const known = Object.values(counts).reduce((s, v) => s + v, 0)
+      return { counts, known, unknown: own.length - known }
+    }
+    return { total: own.length, generation: lens('generation'), tribe: lens('tribe'), membership: lens('membership_interest') }
+  }
+  const byTrack = { community: trackMix('community'), local: trackMix('local') }
+
   // Cross analysis: gen × mem
   const crossGenMem: Record<string, Record<string, number>> = {}
   for (const l of leads) {
@@ -136,7 +149,7 @@ export function computeStats(leads: LeadRow[], opts: StatsOptions = {}) {
     convRate: total > 0 ? (sold / total) * 100 : 0,
     byStage, byGen, byTribe, byMem, bySrc, byTrackStage,
     soldByTrack, soldByGen, soldByTribe, soldByMem, soldBySrc,
-    crossGenMem, crossTribeMem, weekly, coverage,
+    crossGenMem, crossTribeMem, weekly, coverage, byTrack,
     // Month precision only: the exact opening day is not yet fixed.
     openingLabel: new Date(openingDate).toLocaleDateString('en-AU', { month: 'long', year: 'numeric', timeZone: 'Australia/Sydney' }),
     daysToOpen: Math.ceil((new Date(openingDate).getTime() - Date.now()) / 86400000),
