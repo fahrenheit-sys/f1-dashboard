@@ -5,7 +5,7 @@ import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, LineChart, Line, CartesianGrid, Legend
 } from 'recharts'
-import { PRE_LAUNCH_BASELINE, blendCosts, type AdCost, type Coverage, type Stats } from '@/lib/stats'
+import { PRE_LAUNCH_BASELINE, blendCosts, type AdCost, type Coverage, type TrackSummary, type Stats } from '@/lib/stats'
 import type { SessionUser } from '@/lib/session'
 import type { DashboardConfig, Product, Milestone } from '@/lib/config'
 import { addLead, type AddLeadInput } from './actions'
@@ -538,6 +538,48 @@ function MarketIntelligence({ stats, membershipLabels }: { stats: Stats; members
   )
 }
 
+const SLOT_LABELS: Record<string, string> = {
+  early_bird: '5\u2060–\u20608am', am_achiever: '8\u2060–\u206011am', lunch_legends: '11am\u2060–\u20602pm', afternoon: '2\u2060–\u20605pm', pm_warrior: '5\u2060–\u20608pm', weekend_warrior: 'Weekends',
+}
+
+// Rounded to 15 minutes: the slots are three hours wide, so finer is false precision.
+function fmtHour(h: number) {
+  const mins = Math.round(h * 4) * 15
+  const hour = Math.floor(mins / 60)
+  return `${hour % 12 || 12}:${String(mins % 60).padStart(2, '0')}${hour < 12 ? 'am' : 'pm'}`
+}
+
+type Metric<T> = { label: string; of: (data: T) => { value: string; sub: string } }
+
+// One card per metric, with every column (Community, Local, Blended) inside it.
+function MetricCards<T>({ metrics, columns }: { metrics: Metric<T>[]; columns: { id: string; name: string; color: string; data: T }[] }) {
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 14, marginBottom: 8 }}>
+      {metrics.map(m => {
+        const cells = columns.map(c => ({ ...c, ...m.of(c.data) }))
+        // One size per card, so its three values always match.
+        const size = cells.some(c => c.value.length > 6) ? 22 : 28
+        return (
+        <div className="card" key={m.label}>
+          <div className="mono" style={{ fontSize: 9, letterSpacing: '0.18em', color: UI.textFaint, textTransform: 'uppercase', marginBottom: 14 }}>{m.label}</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)' }}>
+            {cells.map((c, i) => (
+                <div key={c.id} style={{ minWidth: 0, paddingRight: 8, ...(i ? { borderLeft: `1px solid ${UI.border}`, paddingLeft: 12 } : {}) }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: UI.textMuted, marginBottom: 6 }}>
+                    <span style={{ width: 8, height: 8, borderRadius: '50%', background: c.color }} />{c.name}
+                  </div>
+                  <div className="serif" style={{ fontSize: size, fontWeight: 500, color: UI.text, lineHeight: '28px', whiteSpace: 'nowrap' }}>{c.value}</div>
+                  <div style={{ fontSize: 11.5, color: UI.textMuted, marginTop: 6 }}>{c.sub}</div>
+                </div>
+            ))}
+          </div>
+        </div>
+        )
+      })}
+    </div>
+  )
+}
+
 // Below this many known leads, one person moves a percentage by over 3 points.
 const SMALL_SAMPLE = 30
 
@@ -553,11 +595,11 @@ function TrackComparison({ stats, membershipLabels }: { stats: Stats; membership
     { id: 'membership' as const, title: 'MEMBERSHIP TYPE', labels: membershipLabels, order: Object.keys(MEMBERSHIP_COLORS) },
   ]
   const columns = [
-    ...tracks.map(t => ({ id: t.id as string, name: t.name, color: t.color, cost: stats.adCosts[t.id] })),
-    { id: 'blended', name: 'Blended', color: BRAND.plum, cost: blendCosts(stats.adCosts.community, stats.adCosts.local) },
+    ...tracks.map(t => ({ id: t.id as string, name: t.name, color: t.color, cost: stats.adCosts[t.id], summary: stats.summaries[t.id] })),
+    { id: 'blended', name: 'Blended', color: BRAND.plum, cost: blendCosts(stats.adCosts.community, stats.adCosts.local), summary: stats.summaries.blended },
   ]
   // One card per metric with every column inside it, so like is always next to like.
-  const metrics: { label: string; of: (c: AdCost) => { value: string; sub: string } }[] = [
+  const metrics: Metric<AdCost>[] = [
     { label: 'Form conversion', of: c => c.visitors
       ? { value: `${Math.round((c.leads / c.visitors) * 100)}%`, sub: `${fmt(c.leads)} of ${fmt(c.visitors)} ad visitors` }
       : { value: '—', sub: 'No visitor count yet' } },
@@ -565,6 +607,15 @@ function TrackComparison({ stats, membershipLabels }: { stats: Stats; membership
       ? { value: fmtCost(c.perLead), sub: `${fmtCost(c.spend)} ÷ ${fmt(c.leads)} leads` }
       : { value: '—', sub: 'No ad spend yet' } },
     { label: 'Cost per member', of: () => ({ value: 'TBA', sub: 'Once on sale' }) },
+  ]
+  // Sits above the bar charts, each summary over the chart it sums up.
+  const summaryMetrics: Metric<TrackSummary>[] = [
+    { label: 'Average age', of: x => ({ value: x.avgAge == null ? '—' : String(Math.round(x.avgAge)), sub: `${fmt(x.ageKnown)} leads` }) },
+    { label: 'Average training time', of: x => ({
+      value: x.avgHour == null ? '—' : fmtHour(x.avgHour), sub: x.topTribe ? `${Math.round((x.topTribe.count / x.topTribe.known) * 100)}% chose ${SLOT_LABELS[x.topTribe.key] ?? x.topTribe.key}` : 'No answers yet' }) },
+    { label: 'Most popular membership', of: x => ({
+      value: x.topMembership ? membershipLabels[x.topMembership.key] ?? x.topMembership.key : '—',
+      sub: x.topMembership ? `${Math.round((x.topMembership.count / x.topMembership.known) * 100)}% (${fmt(x.topMembership.count)} of ${fmt(x.topMembership.known)})` : 'No answers yet' }) },
   ]
   const small = tracks.filter(t => t.mix.total > 0 && lenses.some(l => t.mix[l.id].known < SMALL_SAMPLE))
 
@@ -585,27 +636,7 @@ function TrackComparison({ stats, membershipLabels }: { stats: Stats; membership
         Compares new leads from the two Meta campaigns since 23 Dec. The homepage form marks everyone as Local, so leads from it can&rsquo;t be split.
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 14, marginBottom: 8 }}>
-        {metrics.map(m => (
-          <div className="card" key={m.label}>
-            <div className="mono" style={{ fontSize: 9, letterSpacing: '0.18em', color: UI.textFaint, textTransform: 'uppercase', marginBottom: 14 }}>{m.label}</div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)' }}>
-              {columns.map((t, i) => {
-                const { value, sub } = m.of(t.cost)
-                return (
-                  <div key={t.id} style={{ paddingRight: 8, ...(i ? { borderLeft: `1px solid ${UI.border}`, paddingLeft: 12 } : {}) }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: UI.textMuted, marginBottom: 6 }}>
-                      <span style={{ width: 8, height: 8, borderRadius: '50%', background: t.color }} />{t.name}
-                    </div>
-                    <div className="serif" style={{ fontSize: 28, fontWeight: 500, color: UI.text, lineHeight: 1 }}>{value}</div>
-                    <div style={{ fontSize: 11.5, color: UI.textMuted, marginTop: 6 }}>{sub}</div>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-        ))}
-      </div>
+      <MetricCards metrics={metrics} columns={columns.map(c => ({ ...c, data: c.cost }))} />
       <div style={{ fontSize: 11.5, color: UI.textMuted, marginBottom: 16 }}>
         Current Meta campaigns only, from 23 Dec. Ad visitors are the unique people who clicked the ad. Blended is all leads against all visitors and spend.
         {tracks.map(t => stats.adCosts[t.id].asOf && <span key={t.id}> {t.name} figures as of {fmtAsOf(stats.adCosts[t.id].asOf as string)}.</span>)}
@@ -617,6 +648,11 @@ function TrackComparison({ stats, membershipLabels }: { stats: Stats; membership
           with known details, so a few new leads can shift its percentages a lot.
         </div>
       )}
+
+      <MetricCards metrics={summaryMetrics} columns={columns.map(c => ({ ...c, data: c.summary }))} />
+      <div style={{ fontSize: 11.5, color: UI.textMuted, marginBottom: 16 }}>
+        Age is worked out from year of birth. Training time is estimated from the middle of each time slot chosen, leaving out Weekends.
+      </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(330px, 1fr))', gap: 16 }}>
         {lenses.map(lens => {

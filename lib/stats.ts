@@ -8,6 +8,7 @@ export type LeadRow = {
   stage: string | null
   track: string | null
   generation: string | null
+  year_of_birth?: number | null
   tribe: string | null
   membership_interest: string | null
   lead_source: string | null
@@ -77,6 +78,34 @@ function adCost(leads: LeadRow[], spend: SpendRow[], track: string): AdCost {
   const visitors = newest.every(r => r.unique_clicks != null)
     ? newest.reduce((s, r) => s + (r.unique_clicks as number), 0) : null
   return { visitors, spend: total, leads: n, perLead: n > 0 ? total / n : null, asOf }
+}
+
+// Midpoint hour of each time slot on the sign-up form (5–8am → 6:30am).
+// Weekends has no time of day, so it can't be averaged.
+const SLOT_MIDPOINT: Record<string, number> = {
+  early_bird: 6.5, am_achiever: 9.5, lunch_legends: 12.5, afternoon: 15.5, pm_warrior: 18.5,
+}
+
+export type Top = { key: string; count: number; known: number } | null
+export type TrackSummary = { avgAge: number | null; ageKnown: number; avgHour: number | null; hourKnown: number; topTribe: Top; topMembership: Top }
+
+function summarise(own: LeadRow[]): TrackSummary {
+  const mean = (xs: number[]) => (xs.length ? xs.reduce((s, v) => s + v, 0) / xs.length : null)
+  const top = (values: (string | null)[]): Top => {
+    const known = values.filter((v): v is string => v != null)
+    const counts: Record<string, number> = {}
+    for (const v of known) counts[v] = (counts[v] ?? 0) + 1
+    const best = Object.entries(counts).sort((a, b) => b[1] - a[1])[0]
+    return best ? { key: best[0], count: best[1], known: known.length } : null
+  }
+  // Only the year is collected, so an age can be up to one year high.
+  const year = new Date().getFullYear()
+  const ages = own.flatMap(l => (l.year_of_birth ? [year - l.year_of_birth] : []))
+  const hours = own.flatMap(l => (l.tribe && SLOT_MIDPOINT[l.tribe] != null ? [SLOT_MIDPOINT[l.tribe]] : []))
+  return {
+    avgAge: mean(ages), ageKnown: ages.length, avgHour: mean(hours), hourKnown: hours.length,
+    topTribe: top(own.map(l => l.tribe)), topMembership: top(own.map(l => l.membership_interest)),
+  }
 }
 
 /** Both tracks together: total ÷ total, so the bigger track carries its real
@@ -179,6 +208,12 @@ export function computeStats(leads: LeadRow[], opts: StatsOptions = {}) {
   const spendRows = opts.spend ?? []
   const adCosts = { community: adCost(leads, spendRows, 'community'), local: adCost(leads, spendRows, 'local') }
 
+  const summaries = {
+    community: summarise(leads.filter(l => confirmedTrack(l) === 'community')),
+    local: summarise(leads.filter(l => confirmedTrack(l) === 'local')),
+    blended: summarise(leads.filter(l => confirmedTrack(l) !== null)),
+  }
+
   // Cross analysis: gen × mem
   const crossGenMem: Record<string, Record<string, number>> = {}
   for (const l of leads) {
@@ -215,7 +250,7 @@ export function computeStats(leads: LeadRow[], opts: StatsOptions = {}) {
     convRate: total > 0 ? (sold / total) * 100 : 0,
     byStage, byGen, byTribe, byMem, bySrc, byTrackStage,
     soldByTrack, soldByGen, soldByTribe, soldByMem, soldBySrc,
-    crossGenMem, crossTribeMem, weekly, coverage, byTrack, adCosts,
+    crossGenMem, crossTribeMem, weekly, coverage, byTrack, adCosts, summaries,
     // Month precision only: the exact opening day is not yet fixed.
     openingLabel: new Date(openingDate).toLocaleDateString('en-AU', { month: 'long', year: 'numeric', timeZone: 'Australia/Sydney' }),
     daysToOpen: Math.ceil((new Date(openingDate).getTime() - Date.now()) / 86400000),
