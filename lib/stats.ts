@@ -53,24 +53,30 @@ export type SpendRow = {
   campaign: string | null
   track: string | null
   spend: number | string | null
+  unique_clicks?: number | null
   as_of: string | null
 }
 
 /** Ad spend against the NEW leads those campaigns brought in. Leads are counted
  *  only up to the moment spend was read, so both cover the same period. */
-export type AdCost = { spend: number; leads: number; perLead: number | null; asOf: string | null }
+export type AdCost = { spend: number; leads: number; perLead: number | null; visitors: number | null; asOf: string | null }
 
 function adCost(leads: LeadRow[], spend: SpendRow[], track: string): AdCost {
   const rows = spend.filter(r => r.track === track && r.campaign && r.as_of)
   const asOf = rows.map(r => r.as_of as string).sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null
-  if (!asOf) return { spend: 0, leads: 0, perLead: null, asOf: null }
+  if (!asOf) return { spend: 0, leads: 0, perLead: null, visitors: null, asOf: null }
   const campaigns = new Set(rows.map(r => r.campaign))
   const total = rows.reduce((s, r) => s + (Number(r.spend) || 0), 0)
   const n = leads.filter(l => {
     const at = Date.parse(l.created_at)
     return campaigns.has(l.utm_campaign) && at >= Date.parse(ADS_LAUNCH) && at <= Date.parse(asOf)
   }).length
-  return { spend: total, leads: n, perLead: n > 0 ? total / n : null, asOf }
+  // Unique people are campaign-to-date, so take each campaign's newest row.
+  const newest = [...campaigns].map(c => rows.filter(r => r.campaign === c)
+    .sort((a, b) => Date.parse(b.as_of as string) - Date.parse(a.as_of as string))[0])
+  const visitors = newest.every(r => r.unique_clicks != null)
+    ? newest.reduce((s, r) => s + (r.unique_clicks as number), 0) : null
+  return { visitors, spend: total, leads: n, perLead: n > 0 ? total / n : null, asOf }
 }
 
 /** How many leads have a value for a field, and how many don't. Breakdown

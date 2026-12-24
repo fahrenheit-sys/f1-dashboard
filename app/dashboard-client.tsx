@@ -556,7 +556,7 @@ function TrackComparison({ stats, membershipLabels }: { stats: Stats; membership
 
   return (
     <div className="fade-up">
-      <SectionHead title="Community vs Local" sub="How the two tracks differ by cost, generation, tribe and membership type" />
+      <SectionHead title="Community vs Local" sub="How the two tracks differ by conversion, cost, generation, tribe and membership type" />
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 14, marginBottom: 8 }}>
         {tracks.map(t => (
@@ -570,10 +570,13 @@ function TrackComparison({ stats, membershipLabels }: { stats: Stats; membership
         Compares new leads from the two Meta campaigns since 23 Dec. The homepage form marks everyone as Local, so leads from it can&rsquo;t be split.
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 8 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 14, marginBottom: 8 }}>
         {tracks.flatMap(t => {
           const cost = stats.adCosts[t.id]
           return [
+            <KPICard key={`${t.id}-conv`} label={`${t.name} form conversion`} accent={t.id}
+              value={cost.visitors ? `${Math.round((cost.leads / cost.visitors) * 100)}%` : '—'}
+              sub={cost.visitors ? `${fmt(cost.leads)} of ${fmt(cost.visitors)} ad visitors completed the form` : 'No visitor count recorded yet'} />,
             <KPICard key={`${t.id}-cpl`} label={`${t.name} cost per lead`} accent={t.id}
               value={cost.perLead == null ? '—' : fmtCost(cost.perLead)}
               sub={cost.asOf ? `${fmtCost(cost.spend)} ad spend ÷ ${fmt(cost.leads)} new ad leads` : 'No ad spend recorded yet'} />,
@@ -582,8 +585,8 @@ function TrackComparison({ stats, membershipLabels }: { stats: Stats; membership
         })}
       </div>
       <div style={{ fontSize: 11.5, color: UI.textMuted, marginBottom: 16 }}>
-        Current Meta campaigns only, from 23 Dec.
-        {tracks.map(t => stats.adCosts[t.id].asOf && <span key={t.id}> {t.name} spend as of {fmtAsOf(stats.adCosts[t.id].asOf as string)}.</span>)}
+        Current Meta campaigns only, from 23 Dec. Ad visitors are the unique people who clicked the ad.
+        {tracks.map(t => stats.adCosts[t.id].asOf && <span key={t.id}> {t.name} figures as of {fmtAsOf(stats.adCosts[t.id].asOf as string)}.</span>)}
       </div>
 
       {small.length > 0 && (
