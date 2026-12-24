@@ -34,6 +34,21 @@ export const PRE_LAUNCH_BASELINE = 133
 
 export const ADS_LAUNCH = '2026-12-22T22:00:00Z'
 
+// Campaigns whose audience tells us the track: Community ads went only to the
+// community list, Local ads excluded it. Add new track-targeted campaigns here.
+const TRACK_CAMPAIGNS: Record<string, 'community' | 'local'> = {
+  community_dec26: 'community',
+  local_vip_dec26: 'local',
+}
+
+// The homepage form tags everyone track::local without asking, so leads.track
+// alone can't separate community from local. Only leads that arrived through a
+// track-targeted campaign, after launch, count as confirmed.
+function confirmedTrack(l: LeadRow): 'community' | 'local' | null {
+  if (Date.parse(l.created_at) < Date.parse(ADS_LAUNCH)) return null
+  return TRACK_CAMPAIGNS[l.utm_campaign ?? ''] ?? null
+}
+
 export type SpendRow = {
   campaign: string | null
   track: string | null
@@ -76,8 +91,8 @@ export function computeStats(leads: LeadRow[], opts: StatsOptions = {}) {
   const soldLeads = leads.filter(l => l.membership_sold)
   const sold = soldLeads.length
   const mrr = soldLeads.reduce((s, l) => s + (Number(l.monthly_rate) || 0), 0)
-  const community = leads.filter(l => l.track === 'community').length
-  const local     = leads.filter(l => l.track === 'local').length
+  const community = leads.filter(l => confirmedTrack(l) === 'community').length
+  const local     = leads.filter(l => confirmedTrack(l) === 'local').length
 
   const byStage: Record<string, number> = {}
   const byGen:   Record<string, number> = {}
@@ -130,7 +145,7 @@ export function computeStats(leads: LeadRow[], opts: StatsOptions = {}) {
 
   // Community vs Local: the same three lenses, counted within each track.
   const trackMix = (track: string) => {
-    const own = leads.filter(l => l.track === track)
+    const own = leads.filter(l => confirmedTrack(l) === track)
     const lens = (key: 'generation' | 'tribe' | 'membership_interest') => {
       const counts: Record<string, number> = {}
       for (const l of own) bump(counts, l[key])

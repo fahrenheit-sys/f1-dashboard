@@ -297,11 +297,11 @@ function ExecutiveOverview({ stats, isTestMode }: { stats: Stats; isTestMode: bo
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 26 }}>
-        <KPICard label="Community Leads" value={fmt(stats.community)} sub={`${pct(stats.community, stats.coverage.track.known)}${basis(stats.coverage.track)}`} accent="community"
+        <KPICard label="Community Leads" value={fmt(stats.community)} sub={`${pct(stats.community, stats.coverage.track.known)}% of ${fmt(stats.coverage.track.known)} confirmed (${fmt(stats.coverage.track.unknown)} track not confirmed)`} accent="community"
           progress={(communityFounders / stats.targetCommunity) * 100} target={`${stats.targetCommunity} members`} />
         <KPICard label="Community Members" value={fmt(communityFounders)} accent="community"
           progress={(communityFounders / stats.targetCommunity) * 100} target={String(stats.targetCommunity)} />
-        <KPICard label="Local Leads" value={fmt(stats.local)} sub={`${pct(stats.local, stats.coverage.track.known)}${basis(stats.coverage.track)}`} accent="local"
+        <KPICard label="Local Leads" value={fmt(stats.local)} sub={`${pct(stats.local, stats.coverage.track.known)}% of ${fmt(stats.coverage.track.known)} confirmed (${fmt(stats.coverage.track.unknown)} track not confirmed)`} accent="local"
           progress={(localFounders / stats.targetLocal) * 100} target={`${stats.targetLocal} members`} />
         <KPICard label="Local Members" value={fmt(localFounders)} accent="local"
           progress={(localFounders / stats.targetLocal) * 100} target={String(stats.targetLocal)} />
@@ -558,11 +558,16 @@ function TrackComparison({ stats, membershipLabels }: { stats: Stats; membership
     <div className="fade-up">
       <SectionHead title="Community vs Local" sub="How the two tracks differ by cost, generation, tribe and membership type" />
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 16 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 14, marginBottom: 8 }}>
         {tracks.map(t => (
           <KPICard key={t.id} label={`${t.name} Leads`} value={fmt(t.mix.total)} accent={t.id}
-            sub={`${pct(t.mix.total, stats.coverage.track.known)}% of all leads with a track`} />
+            sub={`${pct(t.mix.total, stats.coverage.track.known)}% of ${fmt(stats.coverage.track.known)} confirmed`} />
         ))}
+        <KPICard label="Track not confirmed" value={fmt(stats.coverage.track.unknown)} accent="neutral"
+          sub={`Left out of this comparison, kept in the ${fmt(stats.total)} total`} />
+      </div>
+      <div style={{ fontSize: 11.5, color: UI.textMuted, marginBottom: 16 }}>
+        Compares new leads from the two Meta campaigns since 23 Dec. The homepage form marks everyone as Local, so leads from it can&rsquo;t be split.
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 8 }}>
