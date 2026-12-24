@@ -1,8 +1,8 @@
 import { createServerSupabase } from './supabase-server'
-import { computeStats, type LeadRow, type Stats, type StatsOptions } from './stats'
+import { computeStats, type LeadRow, type Stats, type SpendRow, type StatsOptions } from './stats'
 
 const DIMENSION_COLUMNS =
-  'stage, track, generation, tribe, membership_interest, lead_source, utm_source, heard_about, membership_sold, monthly_rate, created_at'
+  'stage, track, generation, tribe, membership_interest, lead_source, utm_source, utm_campaign, heard_about, membership_sold, monthly_rate, created_at'
 
 // Supabase caps a single response at 1000 rows; page through so the dashboard
 // stays correct as the lead count grows past that.
@@ -30,7 +30,13 @@ export async function getDashboardStats(
     if (data.length < PAGE_SIZE) break
   }
 
-  return computeStats(rows, opts)
+  // Spend is an extra: if it can't be read, cost per lead shows a dash.
+  const { data: spend } = await supabase
+    .from('marketing_spend')
+    .select('campaign, track, spend, as_of')
+    .not('campaign', 'is', null)
+
+  return computeStats(rows, { ...opts, spend: (spend ?? []) as SpendRow[] })
 }
 
 /** How many rows the live view is hiding. Surfaced in the UI so a lead

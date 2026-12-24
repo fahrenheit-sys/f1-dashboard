@@ -70,6 +70,10 @@ const labelStyle: CSSProperties = {
 function pct(n: number, total: number) { return total > 0 ? ((n / total) * 100).toFixed(1) : '0.0' }
 function fmt(n: number) { return n.toLocaleString() }
 function fmtMRR(n: number) { return `$${Math.round(n).toLocaleString()}` }
+function fmtCost(n: number) { return `$${n.toLocaleString('en-AU', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` }
+function fmtAsOf(s: string) {
+  return new Date(s).toLocaleString('en-AU', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Australia/Sydney' })
+}
 function fmtDate(s: string | null) {
   if (!s) return '—'
   const d = new Date(s)
@@ -552,13 +556,29 @@ function TrackComparison({ stats, membershipLabels }: { stats: Stats; membership
 
   return (
     <div className="fade-up">
-      <SectionHead title="Community vs Local" sub="How the two tracks differ by generation, tribe and membership type" />
+      <SectionHead title="Community vs Local" sub="How the two tracks differ by cost, generation, tribe and membership type" />
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 14, marginBottom: 16 }}>
         {tracks.map(t => (
           <KPICard key={t.id} label={`${t.name} Leads`} value={fmt(t.mix.total)} accent={t.id}
             sub={`${pct(t.mix.total, stats.coverage.track.known)}% of all leads with a track`} />
         ))}
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 8 }}>
+        {tracks.flatMap(t => {
+          const cost = stats.adCosts[t.id]
+          return [
+            <KPICard key={`${t.id}-cpl`} label={`${t.name} cost per lead`} accent={t.id}
+              value={cost.perLead == null ? '—' : fmtCost(cost.perLead)}
+              sub={cost.asOf ? `${fmtCost(cost.spend)} ad spend ÷ ${fmt(cost.leads)} new ad leads` : 'No ad spend recorded yet'} />,
+            <KPICard key={`${t.id}-cpm`} label={`${t.name} cost per member`} accent={t.id} value="TBA" sub="Once memberships are on sale" />,
+          ]
+        })}
+      </div>
+      <div style={{ fontSize: 11.5, color: UI.textMuted, marginBottom: 16 }}>
+        Current Meta campaigns only, from 23 Dec.
+        {tracks.map(t => stats.adCosts[t.id].asOf && <span key={t.id}> {t.name} spend as of {fmtAsOf(stats.adCosts[t.id].asOf as string)}.</span>)}
       </div>
 
       {small.length > 0 && (
