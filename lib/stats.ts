@@ -79,6 +79,20 @@ function adCost(leads: LeadRow[], spend: SpendRow[], track: string): AdCost {
   return { visitors, spend: total, leads: n, perLead: n > 0 ? total / n : null, asOf }
 }
 
+/** Both tracks together: total ÷ total, so the bigger track carries its real
+ *  weight. Averaging the two rates would overstate the smaller one. Null unless
+ *  both tracks have the figure, so a partial total never looks complete. */
+export function blendCosts(a: AdCost, b: AdCost): AdCost {
+  const leads = a.leads + b.leads
+  const spend = a.spend + b.spend
+  return {
+    leads, spend,
+    perLead: a.asOf && b.asOf && leads > 0 ? spend / leads : null,
+    visitors: a.visitors != null && b.visitors != null ? a.visitors + b.visitors : null,
+    asOf: a.asOf && b.asOf ? (Date.parse(a.asOf) < Date.parse(b.asOf) ? a.asOf : b.asOf) : null,
+  }
+}
+
 /** How many leads have a value for a field, and how many don't. Breakdown
  *  percentages divide by `known`, never by total leads. */
 export type Coverage = { known: number; unknown: number }
