@@ -91,6 +91,7 @@ export const SOURCE_LABELS: Record<string, string> = {
   hoarding_qr:           'Hoarding QR',
   pr_editorial:          'PR / Editorial',
   corporate_partnership: 'Corporate Partner',
+  community_partnership: 'Community Partner',
   website_direct:        'Website Direct',
   other:                 'Other',
 }

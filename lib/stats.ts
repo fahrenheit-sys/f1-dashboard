@@ -11,6 +11,8 @@ export type LeadRow = {
   tribe: string | null
   membership_interest: string | null
   lead_source: string | null
+  utm_source: string | null
+  heard_about: string | null
   membership_sold: boolean | null
   monthly_rate: number | string | null
   created_at: string
@@ -22,6 +24,21 @@ const DEFAULT_TARGETS = { total: 1200, community: 600, local: 600 }
 export type StatsOptions = {
   targets?: { total: number; community: number; local: number }
   openingDate?: string
+}
+
+// GHL leads at 9:00am Sydney on 23 Dec 2026, when the Meta campaigns started.
+// Fixed on purpose: later deletions must not move the baseline.
+export const PRE_LAUNCH_BASELINE = 133
+
+/** How many leads have a value for a field, and how many don't. Breakdown
+ *  percentages divide by `known`, never by total leads. */
+export type Coverage = { known: number; unknown: number }
+
+// The webhook files a lead with no UTM and no "how did you hear" answer under
+// website_direct. That is an absence of data, not an observed channel.
+function knownSource(l: LeadRow): string | null {
+  if (l.lead_source === 'website_direct' && !l.utm_source && !l.heard_about) return null
+  return l.lead_source
 }
 
 export function computeStats(leads: LeadRow[], opts: StatsOptions = {}) {
@@ -58,7 +75,7 @@ export function computeStats(leads: LeadRow[], opts: StatsOptions = {}) {
     bump(byGen, l.generation)
     bump(byTribe, l.tribe)
     bump(byMem, l.membership_interest)
-    bump(bySrc, l.lead_source)
+    bump(bySrc, knownSource(l))
     if (l.track && byTrackStage[l.track] && l.stage) {
       byTrackStage[l.track][l.stage] = (byTrackStage[l.track][l.stage] ?? 0) + 1
     }
@@ -67,8 +84,20 @@ export function computeStats(leads: LeadRow[], opts: StatsOptions = {}) {
       bump(soldByGen, l.generation)
       bump(soldByTribe, l.tribe)
       bump(soldByMem, l.membership_interest)
-      bump(soldBySrc, l.lead_source)
+      bump(soldBySrc, knownSource(l))
     }
+  }
+
+  const coverageOf = (map: Record<string, number>): Coverage => {
+    const known = Object.values(map).reduce((s, v) => s + v, 0)
+    return { known, unknown: total - known }
+  }
+  const coverage = {
+    track:      { known: community + local, unknown: total - community - local },
+    generation: coverageOf(byGen),
+    tribe:      coverageOf(byTribe),
+    membership: coverageOf(byMem),
+    source:     coverageOf(bySrc),
   }
 
   // Cross analysis: gen × mem
@@ -107,7 +136,7 @@ export function computeStats(leads: LeadRow[], opts: StatsOptions = {}) {
     convRate: total > 0 ? (sold / total) * 100 : 0,
     byStage, byGen, byTribe, byMem, bySrc, byTrackStage,
     soldByTrack, soldByGen, soldByTribe, soldByMem, soldBySrc,
-    crossGenMem, crossTribeMem, weekly,
+    crossGenMem, crossTribeMem, weekly, coverage,
     // Month precision only: the exact opening day is not yet fixed.
     openingLabel: new Date(openingDate).toLocaleDateString('en-AU', { month: 'long', year: 'numeric', timeZone: 'Australia/Sydney' }),
     daysToOpen: Math.ceil((new Date(openingDate).getTime() - Date.now()) / 86400000),

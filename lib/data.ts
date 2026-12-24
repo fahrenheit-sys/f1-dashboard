@@ -2,7 +2,7 @@ import { createServerSupabase } from './supabase-server'
 import { computeStats, type LeadRow, type Stats, type StatsOptions } from './stats'
 
 const DIMENSION_COLUMNS =
-  'stage, track, generation, tribe, membership_interest, lead_source, membership_sold, monthly_rate, created_at'
+  'stage, track, generation, tribe, membership_interest, lead_source, utm_source, heard_about, membership_sold, monthly_rate, created_at'
 
 // Supabase caps a single response at 1000 rows; page through so the dashboard
 // stays correct as the lead count grows past that.
