@@ -33,7 +33,7 @@ export async function getDashboardStats(
   // Spend is an extra: if it can't be read, cost per lead shows a dash.
   const { data: spend } = await supabase
     .from('marketing_spend')
-    .select('campaign, track, spend, as_of')
+    .select('campaign, track, spend, unique_clicks, as_of')
     .not('campaign', 'is', null)
 
   return computeStats(rows, { ...opts, spend: (spend ?? []) as SpendRow[] })
