@@ -5,7 +5,7 @@ import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, LineChart, Line, CartesianGrid, Legend
 } from 'recharts'
-import { PRE_LAUNCH_BASELINE, type Coverage, type Stats } from '@/lib/stats'
+import { PRE_LAUNCH_BASELINE, type AdCost, type Coverage, type Stats } from '@/lib/stats'
 import type { SessionUser } from '@/lib/session'
 import type { DashboardConfig, Product, Milestone } from '@/lib/config'
 import { addLead, type AddLeadInput } from './actions'
@@ -552,6 +552,16 @@ function TrackComparison({ stats, membershipLabels }: { stats: Stats; membership
     { id: 'tribe' as const, title: 'TRIBE — PREFERRED TIME', labels: TRIBE_LABELS, order: TRIBE_ORDER },
     { id: 'membership' as const, title: 'MEMBERSHIP TYPE', labels: membershipLabels, order: Object.keys(MEMBERSHIP_COLORS) },
   ]
+  // One card per metric, both tracks inside it, so like is always next to like.
+  const metrics: { label: string; of: (c: AdCost) => { value: string; sub: string } }[] = [
+    { label: 'Form conversion', of: c => c.visitors
+      ? { value: `${Math.round((c.leads / c.visitors) * 100)}%`, sub: `${fmt(c.leads)} of ${fmt(c.visitors)} ad visitors` }
+      : { value: '—', sub: 'No visitor count yet' } },
+    { label: 'Cost per lead', of: c => c.perLead != null
+      ? { value: fmtCost(c.perLead), sub: `${fmtCost(c.spend)} ÷ ${fmt(c.leads)} leads` }
+      : { value: '—', sub: 'No ad spend yet' } },
+    { label: 'Cost per member', of: () => ({ value: 'TBA', sub: 'Once on sale' }) },
+  ]
   const small = tracks.filter(t => t.mix.total > 0 && lenses.some(l => t.mix[l.id].known < SMALL_SAMPLE))
 
   return (
@@ -571,18 +581,25 @@ function TrackComparison({ stats, membershipLabels }: { stats: Stats; membership
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 14, marginBottom: 8 }}>
-        {tracks.flatMap(t => {
-          const cost = stats.adCosts[t.id]
-          return [
-            <KPICard key={`${t.id}-conv`} label={`${t.name} form conversion`} accent={t.id}
-              value={cost.visitors ? `${Math.round((cost.leads / cost.visitors) * 100)}%` : '—'}
-              sub={cost.visitors ? `${fmt(cost.leads)} of ${fmt(cost.visitors)} ad visitors completed the form` : 'No visitor count recorded yet'} />,
-            <KPICard key={`${t.id}-cpl`} label={`${t.name} cost per lead`} accent={t.id}
-              value={cost.perLead == null ? '—' : fmtCost(cost.perLead)}
-              sub={cost.asOf ? `${fmtCost(cost.spend)} ad spend ÷ ${fmt(cost.leads)} new ad leads` : 'No ad spend recorded yet'} />,
-            <KPICard key={`${t.id}-cpm`} label={`${t.name} cost per member`} accent={t.id} value="TBA" sub="Once memberships are on sale" />,
-          ]
-        })}
+        {metrics.map(m => (
+          <div className="card" key={m.label}>
+            <div className="mono" style={{ fontSize: 9, letterSpacing: '0.18em', color: UI.textFaint, textTransform: 'uppercase', marginBottom: 14 }}>{m.label}</div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr' }}>
+              {tracks.map((t, i) => {
+                const { value, sub } = m.of(stats.adCosts[t.id])
+                return (
+                  <div key={t.id} style={i ? { borderLeft: `1px solid ${UI.border}`, paddingLeft: 16 } : { paddingRight: 16 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: UI.textMuted, marginBottom: 6 }}>
+                      <span style={{ width: 8, height: 8, borderRadius: '50%', background: t.color }} />{t.name}
+                    </div>
+                    <div className="serif" style={{ fontSize: 34, fontWeight: 500, color: UI.text, lineHeight: 1 }}>{value}</div>
+                    <div style={{ fontSize: 11.5, color: UI.textMuted, marginTop: 6 }}>{sub}</div>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        ))}
       </div>
       <div style={{ fontSize: 11.5, color: UI.textMuted, marginBottom: 16 }}>
         Current Meta campaigns only, from 23 Dec. Ad visitors are the unique people who clicked the ad.
