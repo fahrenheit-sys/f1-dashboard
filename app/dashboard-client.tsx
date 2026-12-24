@@ -5,7 +5,7 @@ import {
   BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, LineChart, Line, CartesianGrid, Legend
 } from 'recharts'
-import { PRE_LAUNCH_BASELINE, type AdCost, type Coverage, type Stats } from '@/lib/stats'
+import { PRE_LAUNCH_BASELINE, blendCosts, type AdCost, type Coverage, type Stats } from '@/lib/stats'
 import type { SessionUser } from '@/lib/session'
 import type { DashboardConfig, Product, Milestone } from '@/lib/config'
 import { addLead, type AddLeadInput } from './actions'
@@ -552,7 +552,11 @@ function TrackComparison({ stats, membershipLabels }: { stats: Stats; membership
     { id: 'tribe' as const, title: 'TRIBE — PREFERRED TIME', labels: TRIBE_LABELS, order: TRIBE_ORDER },
     { id: 'membership' as const, title: 'MEMBERSHIP TYPE', labels: membershipLabels, order: Object.keys(MEMBERSHIP_COLORS) },
   ]
-  // One card per metric, both tracks inside it, so like is always next to like.
+  const columns = [
+    ...tracks.map(t => ({ id: t.id as string, name: t.name, color: t.color, cost: stats.adCosts[t.id] })),
+    { id: 'blended', name: 'Blended', color: BRAND.plum, cost: blendCosts(stats.adCosts.community, stats.adCosts.local) },
+  ]
+  // One card per metric with every column inside it, so like is always next to like.
   const metrics: { label: string; of: (c: AdCost) => { value: string; sub: string } }[] = [
     { label: 'Form conversion', of: c => c.visitors
       ? { value: `${Math.round((c.leads / c.visitors) * 100)}%`, sub: `${fmt(c.leads)} of ${fmt(c.visitors)} ad visitors` }
@@ -568,13 +572,14 @@ function TrackComparison({ stats, membershipLabels }: { stats: Stats; membership
     <div className="fade-up">
       <SectionHead title="Community vs Local" sub="How the two tracks differ by conversion, cost, generation, tribe and membership type" />
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 14, marginBottom: 8 }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 14, marginBottom: 8 }}>
         {tracks.map(t => (
           <KPICard key={t.id} label={`${t.name} Leads`} value={fmt(t.mix.total)} accent={t.id}
             sub={`${pct(t.mix.total, stats.coverage.track.known)}% of ${fmt(stats.coverage.track.known)} confirmed`} />
         ))}
+        <KPICard label="Both campaigns" value={fmt(stats.coverage.track.known)} accent="neutral" sub="Community and Local combined" />
         <KPICard label="Track not confirmed" value={fmt(stats.coverage.track.unknown)} accent="neutral"
-          sub={`Left out of this comparison, kept in the ${fmt(stats.total)} total`} />
+          sub={`Left out here, kept in the ${fmt(stats.total)} total`} />
       </div>
       <div style={{ fontSize: 11.5, color: UI.textMuted, marginBottom: 16 }}>
         Compares new leads from the two Meta campaigns since 23 Dec. The homepage form marks everyone as Local, so leads from it can&rsquo;t be split.
@@ -584,15 +589,15 @@ function TrackComparison({ stats, membershipLabels }: { stats: Stats; membership
         {metrics.map(m => (
           <div className="card" key={m.label}>
             <div className="mono" style={{ fontSize: 9, letterSpacing: '0.18em', color: UI.textFaint, textTransform: 'uppercase', marginBottom: 14 }}>{m.label}</div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr' }}>
-              {tracks.map((t, i) => {
-                const { value, sub } = m.of(stats.adCosts[t.id])
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)' }}>
+              {columns.map((t, i) => {
+                const { value, sub } = m.of(t.cost)
                 return (
-                  <div key={t.id} style={i ? { borderLeft: `1px solid ${UI.border}`, paddingLeft: 16 } : { paddingRight: 16 }}>
+                  <div key={t.id} style={{ paddingRight: 8, ...(i ? { borderLeft: `1px solid ${UI.border}`, paddingLeft: 12 } : {}) }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: UI.textMuted, marginBottom: 6 }}>
                       <span style={{ width: 8, height: 8, borderRadius: '50%', background: t.color }} />{t.name}
                     </div>
-                    <div className="serif" style={{ fontSize: 34, fontWeight: 500, color: UI.text, lineHeight: 1 }}>{value}</div>
+                    <div className="serif" style={{ fontSize: 28, fontWeight: 500, color: UI.text, lineHeight: 1 }}>{value}</div>
                     <div style={{ fontSize: 11.5, color: UI.textMuted, marginTop: 6 }}>{sub}</div>
                   </div>
                 )
@@ -602,7 +607,7 @@ function TrackComparison({ stats, membershipLabels }: { stats: Stats; membership
         ))}
       </div>
       <div style={{ fontSize: 11.5, color: UI.textMuted, marginBottom: 16 }}>
-        Current Meta campaigns only, from 23 Dec. Ad visitors are the unique people who clicked the ad.
+        Current Meta campaigns only, from 23 Dec. Ad visitors are the unique people who clicked the ad. Blended is all leads against all visitors and spend.
         {tracks.map(t => stats.adCosts[t.id].asOf && <span key={t.id}> {t.name} figures as of {fmtAsOf(stats.adCosts[t.id].asOf as string)}.</span>)}
       </div>
 
